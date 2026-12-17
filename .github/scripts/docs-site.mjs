@@ -2,6 +2,7 @@
 
 import { appendFile, lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +23,13 @@ const DOC_GENERATORS = [
 ];
 
 const BRANCHES = ["1.20", "1.21"];
+// Published releases whose Gradle plugins are no longer available. Never fall
+// back to a snapshot for a new build failure or a moved tag.
+const SNAPSHOTS = [{
+  path: "tag/v1.21.1-0.5.8",
+  sha: "31585cd1766cc03920cd6baa9d0052f3179ccfe7",
+  sha256: "dc2aa59cbbd85fe2d31aad2628d4ac382469704379b08b1d4350d52d3197fbfb",
+}];
 const TAG_RE = /^v\d+(?:\.\d+)+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const HELP = `Usage: node .github/scripts/docs-site.mjs <command> [options]
@@ -139,7 +147,12 @@ function metadata(repository, ref) {
   };
 }
 
-export function discover(repository = ".", sourceRef = "origin/multiversion") {
+function checkSnapshot(entry, snapshot) {
+  if (!entry) fail(`Missing snapshot tag: ${snapshot.path}`);
+  if (entry.sha !== snapshot.sha) fail(`Snapshot SHA mismatch for ${snapshot.path}: ${entry.sha}`);
+}
+
+export function discover(repository = ".", sourceRef = "origin/multiversion", snapshots = SNAPSHOTS) {
   const properties = git(repository, ["show", `${sourceRef}:gradle.properties`], true);
   const maintained = /^maintainedMinecraftVersions\s*=\s*(.+)$/m.exec(properties.stdout)?.[1].trim().split(',');
   const candidates = maintained
@@ -170,9 +183,11 @@ export function discover(repository = ".", sourceRef = "origin/multiversion") {
   }
   if (entries.length === 0) fail("No documentation-capable refs were discovered");
   const plan = normalizePlan(entries);
+  for (const snapshot of snapshots) checkSnapshot(plan.find((entry) => entry.path === snapshot.path), snapshot);
+  const generated = plan.filter((entry) => !snapshots.some((snapshot) => snapshot.path === entry.path));
   return {
     plan,
-    matrix: { include: plan.map((entry) => ({ ...entry, artifact: `docs-${entry.kind}-${entry.name}-${entry.sha}` })) },
+    matrix: { include: generated.map((entry) => ({ ...entry, artifact: `docs-${entry.kind}-${entry.name}-${entry.sha}` })) },
   };
 }
 
@@ -221,6 +236,23 @@ function rootHtml(manifest) {
 <body><main><p>Continue to the <a href="${target}">Digital Items documentation</a>.</p></main></body></html>\n`;
 }
 
+async function loadSnapshots(plan) {
+  const archives = new Map();
+  for (const entry of plan) {
+    const snapshot = SNAPSHOTS.find(({ path }) => path === entry.path);
+    if (!snapshot) continue;
+    checkSnapshot(entry, snapshot);
+    const file = fileURLToPath(new URL(`../docs-snapshots/${entry.name}.tar.gz`, import.meta.url));
+    await regularFile(file, `snapshot for ${entry.path}`);
+    const archive = await readFile(file);
+    if (createHash("sha256").update(archive).digest("hex") !== snapshot.sha256) {
+      fail(`Snapshot checksum mismatch for ${entry.path}`);
+    }
+    archives.set(entry.path, archive);
+  }
+  return archives;
+}
+
 export async function assembleSite({ input, output, plan: rawPlan }) {
   const plan = normalizePlan(rawPlan);
   const inputRoot = resolve(input);
@@ -230,9 +262,21 @@ export async function assembleSite({ input, output, plan: rawPlan }) {
   if (outputRoot === resolve("/") || outputRoot === resolve(".") || within(outputRoot, inputRoot) || within(inputRoot, outputRoot)) {
     fail(`Unsafe output directory: ${output}`);
   }
+  const archives = await loadSnapshots(plan);
   await rm(outputRoot, { recursive: true, force: true });
   await mkdir(outputRoot, { recursive: true });
-  for (const entry of plan) await copyTree(resolve(inputRoot, entry.path), resolve(outputRoot, entry.path));
+  for (const entry of plan) {
+    const destination = resolve(outputRoot, entry.path);
+    const archive = archives.get(entry.path);
+    if (archive) {
+      await mkdir(destination, { recursive: true });
+      // Extract exactly the bytes verified above, not a second read of the path.
+      const result = spawnSync("tar", ["-xzf", "-", "-C", destination], { input: archive });
+      if (result.status !== 0) fail(`Failed to restore ${entry.path}: ${result.error ?? result.stderr}`);
+    } else {
+      await copyTree(resolve(inputRoot, entry.path), destination);
+    }
+  }
   const versions = plan.map((entry) => ({ ...entry, path: `${entry.path}/` }));
   const defaultVersion = versions.find((entry) => entry.path === "branch/1.20/") ?? versions[0];
   const manifest = { schemaVersion: 1, defaultPath: defaultVersion.path, versions };

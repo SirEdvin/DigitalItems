@@ -127,7 +127,9 @@ Documentation discovery reads both maintained versions from one multiversion
 commit, preserving `branch/1.20/`, `branch/1.21/` and historical `tag/<tag>/` URLs,
 the 1.20.1 default and selector behavior. Source links use the exact commit SHA.
 The typed API/generator stays version-independent. Pages builds multiversion refs
-with a Java 25 Gradle launcher and historical refs with Java 21. To preview, discover with
+with a Java 25 Gradle launcher and buildable legacy refs with Java 21. Pinned
+[historical snapshots](.github/docs-snapshots/README.md) stay in the site plan
+but not the Gradle matrix. To preview, fetch tags and discover with
 `--source-ref HEAD`, build the two branch fragments with the existing
 `:typed-peripheral-digitalitems:generateDocs` task and its `docsOutput`,
 `docsGitRevision`, `docsHostedBaseUrl` properties, then `docs-site.mjs assemble`

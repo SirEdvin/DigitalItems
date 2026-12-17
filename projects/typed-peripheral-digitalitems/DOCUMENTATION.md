@@ -68,7 +68,9 @@ to the right on wide screens and stack on narrow screens.
 
 `multiversion` discovers both maintained Minecraft lines from one commit, keeping
 the historical `branch/1.20/` and `branch/1.21/` URLs and the 1.20.1 default.
-Use `docs-site.mjs discover --source-ref HEAD` for a feature-head preview; pass
-each entry's SHA as `-PdocsGitRevision` when generating its fragment. Historical
-release tags still use their own generators. See the root `MULTIVERSION.md` and
-the documentation check workflow for the complete multi-version assembly.
+Fetch tags before running `docs-site.mjs discover --source-ref HEAD`. For a
+complete site, generate only `matrix.include` at each entry's SHA (also pass
+`-PdocsGitRevision`), then give `assemble` the full `plan`. It restores
+[pinned snapshots](../../.github/docs-snapshots/README.md) without Gradle or
+network access. The documentation check workflow also shows how to preview
+only the two development branches.
