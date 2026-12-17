@@ -24,12 +24,25 @@ test("discover reads all maintained versions from one commit with historical URL
     git("add", ".");
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "Fixture");
     const sha = git("rev-parse", "HEAD");
-    const { plan } = discover(root, "HEAD");
+    const { plan } = discover(root, "HEAD", []);
     assert.deepEqual(plan.map(({ path, minecraftVersion, javaVersion, ref, sha }) => ({ path, minecraftVersion, javaVersion, ref, sha })), [
       { path: "branch/1.21", minecraftVersion: "1.21.1", javaVersion: "25", ref: "origin/multiversion", sha },
       { path: "branch/1.20", minecraftVersion: "1.20.1", javaVersion: "25", ref: "origin/multiversion", sha },
     ]);
     assert.throws(() => normalizePlan([plan[0], plan[0]]), /Duplicate/);
+
+    const snapshot = { path: "tag/v1.21.1-0.5.8", sha };
+    assert.throws(() => discover(root, "HEAD", [snapshot]), /Missing snapshot tag/);
+    git("tag", "v1.21.1-0.5.8");
+    git("tag", "v1.21.1-0.6.1");
+    const result = discover(root, "HEAD", [snapshot]);
+    assert.deepEqual(result.plan.map(({ path }) => path), [
+      "branch/1.21", "branch/1.20", "tag/v1.21.1-0.6.1", snapshot.path,
+    ]);
+    assert.deepEqual(result.matrix.include.map(({ path }) => path), [
+      "branch/1.21", "branch/1.20", "tag/v1.21.1-0.6.1",
+    ]);
+    assert.throws(() => discover(root, "HEAD", [{ ...snapshot, sha: "a".repeat(40) }]), /snapshot.*SHA/i);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { assembleSite, normalizePlan, safeTagName, sortEntries, validateSite } from "./docs-site.mjs";
 
@@ -96,6 +97,48 @@ test("assemble writes a versioned manifest and validates the site", async () => 
   assert.doesNotMatch(html, /Choose the Minecraft branch/);
   assert.deepEqual(manifest.versions.map(({ path }) => path), ["branch/1.21/", "branch/1.20/", "tag/v1.20.1-0.5.8/"]);
   await validateSite(output);
+});
+
+const historical = {
+  ...entry("tag", "v1.21.1-0.5.8", "31585cd1766cc03920cd6baa9d0052f3179ccfe7"),
+  minecraftVersion: "1.21.1", javaVersion: "21",
+};
+
+test("assemble restores the published tag offline, never from downloaded fragments", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "docs-snapshot-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const input = join(root, "input");
+  const output = join(root, "output");
+  await fragment(input, "branch/1.20");
+  await fragment(input, historical.path, "unexpected replacement");
+  const plan = [entry("branch", "1.20"), historical];
+  await assembleSite({ input, output, plan });
+  assert.deepEqual(await validateSite(output), plan);
+  const read = (file) => readFile(join(output, historical.path, file), "utf8");
+  assert.match(await read("index.html"), /Digital Items Peripheral Manual/);
+  assert.ok((await read("guides/basic-digitizer/index.html")).includes(historical.sha));
+  assert.match(await read("assets/javascripts/digitalitems.js"), /versions\.json/);
+  assert.ok(JSON.parse(await read("search/search_index.json")).docs.length > 0);
+});
+
+test("assemble rejects missing, corrupt and retargeted snapshots before replacing output", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "docs-retag-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const input = join(root, "input");
+  const output = join(root, "output");
+  await fragment(input, historical.path);
+  await fragment(output, "", "old site");
+  const script = join(root, "scripts/docs-site.mjs");
+  await mkdir(join(root, "scripts"));
+  await mkdir(join(root, "docs-snapshots"));
+  await copyFile(new URL("./docs-site.mjs", import.meta.url), script);
+  const isolated = await import(pathToFileURL(script));
+  const assemble = (entry) => isolated.assembleSite({ input, output, plan: [entry] });
+  await assert.rejects(assemble({ ...historical, sha: SHA_B }), /snapshot.*SHA/i);
+  await assert.rejects(assemble(historical), /Missing snapshot/);
+  await writeFile(join(root, "docs-snapshots", `${historical.name}.tar.gz`), "truncated");
+  await assert.rejects(assemble(historical), /Snapshot checksum mismatch/);
+  assert.equal(await readFile(join(output, "index.html"), "utf8"), "old site");
 });
 
 test("assemble falls back to an available version when 1.20 is absent", async () => {

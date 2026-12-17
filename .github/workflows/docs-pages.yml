@@ -8,6 +8,7 @@ on:
       - "v*"
     paths:
       - ".github/scripts/docs-site.mjs"
+      - ".github/docs-snapshots/**"
       - ".github/workflows/docs-pages.yml"
       - "projects/typed-peripheral-digitalitems/**"
       - "settings.gradle.kts"
@@ -121,7 +122,7 @@ jobs:
           path: build/docs-fragments
           merge-multiple: true
 
-      - name: Rebuild and validate complete site
+      - name: Restore pinned snapshots, assemble and validate complete site
         env:
           DOCS_PLAN: ${{ needs.discover.outputs.plan }}
         run: |
