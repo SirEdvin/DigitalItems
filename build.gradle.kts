@@ -51,6 +51,8 @@ subprojectShaking {
 val config = subprojectShaking
 val setupSubproject = subprojectShaking::setupSubproject
 val projectGroup: String by project
+// Node extension access triggers Stonecutter beforeProject, which needs the controller flags.
+listOf(":core", ":fabric", ":forge").forEach { evaluationDependsOn(it) }
 subprojects {
     if (projectDir.parentFile.name == "versions") {
         val minecraftVersion = name
@@ -83,13 +85,6 @@ subprojects {
                 dependsOn("stonecutterGenerate")
             }
             tasks.withType<ProcessResources>().configureEach { dependsOn("stonecutterGenerate") }
-            val resources = extensions.getByType<SourceSetContainer>().named("main").get().resources
-            gradle.projectsEvaluated {
-                resources.setSrcDirs(
-                    resources.srcDirs.filterNot { it.parentFile.name == "generated" } +
-                        listOf(local.resolve("generated/resources"), shared.resolve("generated/resources").toFile()),
-                )
-            }
         }
         pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
             tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
