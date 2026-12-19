@@ -8,7 +8,7 @@ discovery inventory.
 
 ## Source ownership
 
-Stonecutter 0.9.8 uses one controller for each existing `core`, `fabric`, and
+Stonecutter 0.10.1 uses one controller for each existing `core`, `fabric`, and
 `forge` module. The canonical/VCS state is **1.20.1**. Edit shared `src/` files
 for common behavior; edit `versions/<minecraft>/src/` only when its native API differs.
 Version-only metadata/data lives under the matching `versions/<minecraft>/src/`.
